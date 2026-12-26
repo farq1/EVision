@@ -49,6 +49,11 @@ LOGO_PATH = next(
     _app_dir / "uet_logo.png",
 )
 
+VEHICLE_IMAGE_BASES = {
+    "BYD ATTO 3 Evo": "byd_atto_3",
+    "Tesla Model 3": "tesla_model_3",
+}
+
 PAGES = [
     "Dashboard",
     "Vehicle Configuration",
@@ -159,19 +164,23 @@ def get_vehicle_modes(vehicle_dict):
     return vehicle_dict.get("driving_modes", DEFAULT_DRIVING_MODES)
 
 
+def get_vehicle_image(vehicle_name):
+    base = VEHICLE_IMAGE_BASES.get(vehicle_name)
+    if not base:
+        return None
+    for ext in [".png", ".jpg", ".jpeg", ".webp"]:
+        p = _app_dir / f"{base}{ext}"
+        if p.exists():
+            return str(p)
+    return None
+
+
 def apply_journey_preset(preset_values):
     st.session_state.journey_config = preset_values.copy()
-    for wkey, ckey in [
-        ("jc_distance", "distance_km"),
-        ("jc_speed", "speed_kmh"),
-        ("jc_init_soc", "initial_soc"),
-        ("jc_target_soc", "target_soc"),
-        ("jc_passengers", "passengers"),
-        ("jc_pax_mass", "passenger_mass"),
-        ("jc_luggage", "luggage_mass"),
-        ("jc_wind", "wind_speed_kmh"),
-        ("jc_gradient", "gradient_percent"),
-        ("jc_aux", "auxiliary_power_w"),
+    for wkey in [
+        "jc_distance", "jc_speed", "jc_init_soc", "jc_target_soc",
+        "jc_passengers", "jc_pax_mass", "jc_luggage",
+        "jc_wind", "jc_gradient", "jc_aux",
     ]:
         if wkey in st.session_state:
             del st.session_state[wkey]
@@ -610,6 +619,11 @@ elif page == "Vehicle Configuration":
     vehicle = vehicles[selected_vehicle]
     top_spd = get_vehicle_top_speed(selected_vehicle, vehicle)
 
+    img_path = get_vehicle_image(selected_vehicle)
+    if img_path:
+        with st.container(border=True):
+            st.image(img_path, caption=selected_vehicle, width=480)
+
     c1, c2, c3, c4 = st.columns(4)
     with c1: render_kpi_card("Curb Mass", f"{vehicle['mass_kg']:,}", "kg", "Unladen vehicle weight")
     with c2: render_kpi_card("Usable Battery", f"{vehicle['battery_usable_kwh']:.1f}", "kWh", "Net pack capacity")
@@ -701,7 +715,6 @@ elif page == "Journey Configuration":
             args=(DEFAULT_JOURNEY,),
         )
 
-    # Map widget keys -> config keys
     _fields = {
         "jc_distance": ("distance_km", float),
         "jc_speed": ("speed_kmh", int),
@@ -715,7 +728,6 @@ elif page == "Journey Configuration":
         "jc_aux": ("auxiliary_power_w", int),
     }
 
-    # Restore values ONLY when returning to this page (never interferes with rapid clicks)
     for wkey, (ckey, cast) in _fields.items():
         if wkey not in st.session_state:
             st.session_state[wkey] = cast(cfg[ckey])
@@ -786,6 +798,7 @@ elif page == "Journey Configuration":
         preview_rows,
         align_right_cols={1, 2, 3, 4},
     )
+
 
 # =========================================================
 # 10. PAGE: ENERGY ANALYSIS
@@ -870,12 +883,54 @@ elif page == "Energy Analysis":
 # =========================================================
 
 elif page == "Vehicle Comparison":
-    render_page_header("Vehicle Comparison", "Side-by-side efficiency, driving range, and specification comparison.")
+    render_page_header(
+        "Vehicle Comparison",
+        "Side-by-side efficiency, driving range, and specification comparison.",
+    )
     sel_a, sel_b = st.columns(2)
-    with sel_a: first_name = st.selectbox("Vehicle A", v_list, index=0, key="cmp_a")
-    with sel_b: second_name = st.selectbox("Vehicle B", v_list, index=1 if len(v_list) > 1 else 0, key="cmp_b")
-    r1 = run_vehicle_calculation(vehicles[first_name], vehicle_name=first_name)
-    r2 = run_vehicle_calculation(vehicles[second_name], vehicle_name=second_name)
+    with sel_a:
+        first_name = st.selectbox("Vehicle A", v_list, index=0, key="cmp_a")
+    with sel_b:
+        second_name = st.selectbox("Vehicle B", v_list, index=1 if len(v_list) > 1 else 0, key="cmp_b")
+
+    first, second = vehicles[first_name], vehicles[second_name]
+    r1 = run_vehicle_calculation(first, vehicle_name=first_name)
+    r2 = run_vehicle_calculation(second, vehicle_name=second_name)
+
+    card_a, card_b = st.columns(2)
+    for col, name, data, res, accent in [
+        (card_a, first_name, first, r1, BLUE),
+        (card_b, second_name, second, r2, TEAL),
+    ]:
+        with col:
+            with st.container(border=True):
+                st.markdown(
+                    f'<div style="font-size:17px;font-weight:800;color:{SLATE_900};margin-bottom:4px;">{html.escape(name)}</div>',
+                    unsafe_allow_html=True,
+                )
+                img_path = get_vehicle_image(name)
+                if img_path:
+                    st.image(img_path, use_container_width=True)
+                st.markdown(
+                    f"""
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid #F1F5F9;">
+                        <div>
+                            <div style="font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;">Consumption</div>
+                            <div style="font-size:22px;font-weight:800;color:{accent};">{res['Consumption (Wh/km)']:.1f} <span style="font-size:12px;font-weight:600;color:#64748B;">Wh/km</span></div>
+                        </div>
+                        <div>
+                            <div style="font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;">Est. Range</div>
+                            <div style="font-size:22px;font-weight:800;color:{accent};">{res['Estimated Range (km)']:.1f} <span style="font-size:12px;font-weight:600;color:#64748B;">km</span></div>
+                        </div>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748B;margin-top:8px;padding-top:6px;border-top:1px solid #F1F5F9;">
+                        <span>Battery: <strong style="color:#0F172A;">{data['battery_usable_kwh']} kWh</strong></span>
+                        <span>Top Speed: <strong style="color:#0F172A;">{get_vehicle_top_speed(name, data)} km/h</strong></span>
+                        <span>Arrival SOC: <strong style="color:#0F172A;">{res['Remaining SOC (%)']:.1f}%</strong></span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
     c1, c2 = st.columns(2)
     with c1:
@@ -883,13 +938,13 @@ elif page == "Vehicle Comparison":
         fc = px.bar(df_c, x="Vehicle", y="Wh/km", color="Vehicle", color_discrete_map={first_name: BLUE, second_name: TEAL}, text="Wh/km", title="Consumption (Wh/km) · Lower is Better")
         fc.update_traces(texttemplate="%{text:.1f}", textposition="outside", cliponaxis=False)
         fc.update_layout(yaxis_range=[0, df_c["Wh/km"].max() * 1.24])
-        show_chart(fc, height=330, show_legend=False)
+        show_chart(fc, height=320, show_legend=False)
     with c2:
         df_r = pd.DataFrame({"Vehicle": [first_name, second_name], "km": [r1["Estimated Range (km)"], r2["Estimated Range (km)"]]})
         fr = px.bar(df_r, x="Vehicle", y="km", color="Vehicle", color_discrete_map={first_name: BLUE, second_name: TEAL}, text="km", title="Estimated Range (km) · Higher is Better")
         fr.update_traces(texttemplate="%{text:.1f}", textposition="outside", cliponaxis=False)
         fr.update_layout(yaxis_range=[0, df_r["km"].max() * 1.24])
-        show_chart(fr, height=330, show_legend=False)
+        show_chart(fr, height=320, show_legend=False)
 
 
 # =========================================================
