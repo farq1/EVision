@@ -643,23 +643,63 @@ elif page == "Vehicle Configuration":
 # =========================================================
 
 elif page == "Journey Configuration":
-    render_page_header("Journey Configuration", "Select vehicle, driving mode, target arrival SOC, and route parameters in one complete view.")
+    render_page_header(
+        "Journey Configuration",
+        "Select vehicle, driving mode, target arrival SOC, and route parameters in one complete view.",
+    )
 
     v_col, m_col = st.columns([1.4, 1.6])
     with v_col:
-        st.session_state.saved_vehicle = st.selectbox("Active Vehicle", v_list, index=v_list.index(st.session_state.saved_vehicle))
+        st.session_state.saved_vehicle = st.selectbox(
+            "Active Vehicle",
+            v_list,
+            index=v_list.index(st.session_state.saved_vehicle),
+        )
     with m_col:
-        st.session_state.saved_mode = st.radio("Driving Mode", DRIVING_MODES, index=DRIVING_MODES.index(st.session_state.saved_mode), horizontal=True)
+        st.session_state.saved_mode = st.radio(
+            "Driving Mode",
+            DRIVING_MODES,
+            index=DRIVING_MODES.index(st.session_state.saved_mode),
+            horizontal=True,
+        )
 
     active_vehicle_name = st.session_state.saved_vehicle
     active_vehicle = vehicles[active_vehicle_name]
     max_speed = get_vehicle_top_speed(active_vehicle_name, active_vehicle)
     cfg = st.session_state.journey_config
 
-    cfg = st.session_state.journey_config
-
     if cfg["speed_kmh"] > max_speed:
         cfg["speed_kmh"] = max_speed
+
+    st.caption(
+        f"Active Mode: **{get_vehicle_modes(active_vehicle)[st.session_state.saved_mode]['label']}** "
+        f"| Max Speed for **{active_vehicle_name}**: **{max_speed} km/h**"
+    )
+
+    section_title("Quick Scenarios")
+    active_preset = get_active_preset_name()
+    pcols = st.columns(len(JOURNEY_PRESETS) + 1)
+    for idx, (preset_name, preset_vals) in enumerate(JOURNEY_PRESETS.items()):
+        is_sel = active_preset == preset_name
+        with pcols[idx]:
+            st.button(
+                f"✓ {preset_name}" if is_sel else preset_name,
+                key=f"preset_{preset_name}",
+                use_container_width=True,
+                type="primary" if is_sel else "secondary",
+                on_click=apply_journey_preset,
+                args=(preset_vals,),
+            )
+    with pcols[-1]:
+        is_def = active_preset == "Reset Defaults"
+        st.button(
+            "✓ Reset Defaults" if is_def else "Reset Defaults",
+            key="preset_reset",
+            use_container_width=True,
+            type="primary" if is_def else "secondary",
+            on_click=apply_journey_preset,
+            args=(DEFAULT_JOURNEY,),
+        )
 
     # Map widget keys -> config keys
     _fields = {
@@ -710,6 +750,7 @@ elif page == "Journey Configuration":
             st.caption("Positive = headwind · Negative = tailwind")
             st.number_input("Road Gradient (%)", min_value=-15.0, max_value=15.0, step=0.5, key="jc_gradient", on_change=_save, args=("jc_gradient", "gradient_percent"))
             st.number_input("Auxiliary Power (W)", min_value=0, max_value=5000, step=100, key="jc_aux", on_change=_save, args=("jc_aux", "auxiliary_power_w"))
+
     payload_kg = cfg["passengers"] * cfg["passenger_mass"] + cfg["luggage_mass"]
     rel_air_kmh = max(0, cfg["speed_kmh"] + cfg["wind_speed_kmh"])
     travel_hrs = cfg["distance_km"] / max(cfg["speed_kmh"], 1)
@@ -717,10 +758,14 @@ elif page == "Journey Configuration":
 
     section_title("Derived Journey Summary (Auto-Saved)")
     s1, s2, s3, s4 = st.columns(4)
-    with s1: render_kpi_card("Travel Time", f"{travel_hrs:.2f}", "hours", f"{int(round(travel_hrs * 60))} minutes at steady speed")
-    with s2: render_kpi_card("Total Payload", f"{payload_kg}", "kg", f"{cfg['passengers']} × {cfg['passenger_mass']} kg + {cfg['luggage_mass']} kg")
-    with s3: render_kpi_card("Relative Air Speed", f"{rel_air_kmh}", "km/h", "Headwind adds drag" if cfg["wind_speed_kmh"] > 0 else ("Tailwind lowers drag" if cfg["wind_speed_kmh"] < 0 else "Calm air conditions"))
-    with s4: render_kpi_card("Auxiliary Load", f"{aux_kwh:.2f}", "kWh", f"{cfg['auxiliary_power_w']} W base draw")
+    with s1:
+        render_kpi_card("Travel Time", f"{travel_hrs:.2f}", "hours", f"{int(round(travel_hrs * 60))} minutes at steady speed")
+    with s2:
+        render_kpi_card("Total Payload", f"{payload_kg}", "kg", f"{cfg['passengers']} × {cfg['passenger_mass']} kg + {cfg['luggage_mass']} kg")
+    with s3:
+        render_kpi_card("Relative Air Speed", f"{rel_air_kmh}", "km/h", "Headwind adds drag" if cfg["wind_speed_kmh"] > 0 else ("Tailwind lowers drag" if cfg["wind_speed_kmh"] < 0 else "Calm air conditions"))
+    with s4:
+        render_kpi_card("Auxiliary Load", f"{aux_kwh:.2f}", "kWh", f"{cfg['auxiliary_power_w']} W base draw")
 
     section_title(f"Instant Fleet Feasibility Preview ({st.session_state.saved_mode} Mode)")
     target_soc = float(cfg.get("target_soc", 20))
@@ -728,9 +773,19 @@ elif page == "Journey Configuration":
     for vname, vdata in vehicles.items():
         vres = run_vehicle_calculation(vdata, vehicle_name=vname)
         rem = vres["Remaining SOC (%)"]
-        preview_rows.append([vname, f"{vres['Consumption (Wh/km)']:.1f}", f"{vres['Net Energy Used (kWh)']:.2f}", f"{vres['Estimated Range (km)']:.1f}", f"{rem:.1f}%", f"Below {target_soc:.0f}% Target" if rem < target_soc else ("Tight Margin" if rem < target_soc + 10 else "Meets Target")])
-    render_html_table(["Vehicle", "Consumption (Wh/km)", "Net Energy (kWh)", "Est. Range (km)", "Arrival SOC", "Target Status"], preview_rows, align_right_cols={1, 2, 3, 4})
-
+        preview_rows.append([
+            vname,
+            f"{vres['Consumption (Wh/km)']:.1f}",
+            f"{vres['Net Energy Used (kWh)']:.2f}",
+            f"{vres['Estimated Range (km)']:.1f}",
+            f"{rem:.1f}%",
+            f"Below {target_soc:.0f}% Target" if rem < target_soc else ("Tight Margin" if rem < target_soc + 10 else "Meets Target"),
+        ])
+    render_html_table(
+        ["Vehicle", "Consumption (Wh/km)", "Net Energy (kWh)", "Est. Range (km)", "Arrival SOC", "Target Status"],
+        preview_rows,
+        align_right_cols={1, 2, 3, 4},
+    )
 
 # =========================================================
 # 10. PAGE: ENERGY ANALYSIS
