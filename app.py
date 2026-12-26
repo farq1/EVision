@@ -619,10 +619,12 @@ elif page == "Vehicle Configuration":
     vehicle = vehicles[selected_vehicle]
     top_spd = get_vehicle_top_speed(selected_vehicle, vehicle)
 
-    img_path = get_vehicle_image(selected_vehicle)
+       img_path = get_vehicle_image(selected_vehicle)
     if img_path:
         with st.container(border=True):
-            st.image(img_path, caption=selected_vehicle, width=480)
+            _, mid, _ = st.columns([1, 2, 1])
+            with mid:
+                st.image(img_path, caption=selected_vehicle, use_container_width=True)
 
     c1, c2, c3, c4 = st.columns(4)
     with c1: render_kpi_card("Curb Mass", f"{vehicle['mass_kg']:,}", "kg", "Unladen vehicle weight")
