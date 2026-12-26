@@ -619,7 +619,7 @@ elif page == "Vehicle Configuration":
     vehicle = vehicles[selected_vehicle]
     top_spd = get_vehicle_top_speed(selected_vehicle, vehicle)
 
-       img_path = get_vehicle_image(selected_vehicle)
+    img_path = get_vehicle_image(selected_vehicle)
     if img_path:
         with st.container(border=True):
             _, mid, _ = st.columns([1, 2, 1])
