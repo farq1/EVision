@@ -656,7 +656,7 @@ elif page == "Journey Configuration":
     max_speed = get_vehicle_top_speed(active_vehicle_name, active_vehicle)
     cfg = st.session_state.journey_config
 
-        cfg = st.session_state.journey_config
+         cfg = st.session_state.journey_config
 
     if cfg["speed_kmh"] > max_speed:
         cfg["speed_kmh"] = max_speed
