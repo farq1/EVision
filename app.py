@@ -161,6 +161,20 @@ def get_vehicle_modes(vehicle_dict):
 
 def apply_journey_preset(preset_values):
     st.session_state.journey_config = preset_values.copy()
+    for wkey, ckey in [
+        ("jc_distance", "distance_km"),
+        ("jc_speed", "speed_kmh"),
+        ("jc_init_soc", "initial_soc"),
+        ("jc_target_soc", "target_soc"),
+        ("jc_passengers", "passengers"),
+        ("jc_pax_mass", "passenger_mass"),
+        ("jc_luggage", "luggage_mass"),
+        ("jc_wind", "wind_speed_kmh"),
+        ("jc_gradient", "gradient_percent"),
+        ("jc_aux", "auxiliary_power_w"),
+    ]:
+        if wkey in st.session_state:
+            del st.session_state[wkey]
 
 
 def get_active_preset_name():
@@ -642,45 +656,60 @@ elif page == "Journey Configuration":
     max_speed = get_vehicle_top_speed(active_vehicle_name, active_vehicle)
     cfg = st.session_state.journey_config
 
+        cfg = st.session_state.journey_config
+
     if cfg["speed_kmh"] > max_speed:
         cfg["speed_kmh"] = max_speed
 
-    st.caption(f"Active Mode: **{get_vehicle_modes(active_vehicle)[st.session_state.saved_mode]['label']}** | Max Speed for **{active_vehicle_name}**: **{max_speed} km/h**")
+    # Map widget keys -> config keys
+    _fields = {
+        "jc_distance": ("distance_km", float),
+        "jc_speed": ("speed_kmh", int),
+        "jc_init_soc": ("initial_soc", int),
+        "jc_target_soc": ("target_soc", int),
+        "jc_passengers": ("passengers", int),
+        "jc_pax_mass": ("passenger_mass", int),
+        "jc_luggage": ("luggage_mass", int),
+        "jc_wind": ("wind_speed_kmh", int),
+        "jc_gradient": ("gradient_percent", float),
+        "jc_aux": ("auxiliary_power_w", int),
+    }
 
-    section_title("Quick Scenarios")
-    active_preset = get_active_preset_name()
-    pcols = st.columns(len(JOURNEY_PRESETS) + 1)
-    for idx, (preset_name, preset_vals) in enumerate(JOURNEY_PRESETS.items()):
-        is_sel = active_preset == preset_name
-        with pcols[idx]:
-            st.button(f"✓ {preset_name}" if is_sel else preset_name, key=f"preset_{preset_name}", use_container_width=True, type="primary" if is_sel else "secondary", on_click=apply_journey_preset, args=(preset_vals,))
-    with pcols[-1]:
-        is_def = active_preset == "Reset Defaults"
-        st.button("✓ Reset Defaults" if is_def else "Reset Defaults", key="preset_reset", use_container_width=True, type="primary" if is_def else "secondary", on_click=apply_journey_preset, args=(DEFAULT_JOURNEY,))
+    # Restore values ONLY when returning to this page (never interferes with rapid clicks)
+    for wkey, (ckey, cast) in _fields.items():
+        if wkey not in st.session_state:
+            st.session_state[wkey] = cast(cfg[ckey])
+    if st.session_state["jc_speed"] > max_speed:
+        st.session_state["jc_speed"] = max_speed
+
+    def _save(wkey, ckey):
+        st.session_state.journey_config[ckey] = st.session_state[wkey]
 
     section_title("Route & Environment Parameters")
     col_a, col_b, col_c = st.columns(3)
+
     with col_a:
         with st.container(border=True):
             st.markdown('<div class="ev-cfg-title">1. Journey &amp; Battery</div>', unsafe_allow_html=True)
-            cfg["distance_km"] = st.number_input("Distance (km)", min_value=1.0, max_value=2000.0, value=float(cfg["distance_km"]), step=5.0)
-            cfg["speed_kmh"] = st.number_input(f"Driving Speed (km/h · max {max_speed})", min_value=20, max_value=max_speed, value=int(cfg["speed_kmh"]), step=5)
-            cfg["initial_soc"] = st.slider("Initial Battery SOC (%)", min_value=0, max_value=100, value=int(cfg["initial_soc"]))
-            cfg["target_soc"] = st.slider("Target Arrival SOC (%)", min_value=5, max_value=90, value=int(cfg["target_soc"]))
+            st.number_input("Distance (km)", min_value=1.0, max_value=2000.0, step=5.0, key="jc_distance", on_change=_save, args=("jc_distance", "distance_km"))
+            st.number_input(f"Driving Speed (km/h · max {max_speed})", min_value=20, max_value=max_speed, step=5, key="jc_speed", on_change=_save, args=("jc_speed", "speed_kmh"))
+            st.slider("Initial Battery SOC (%)", min_value=0, max_value=100, key="jc_init_soc", on_change=_save, args=("jc_init_soc", "initial_soc"))
+            st.slider("Target Arrival SOC (%)", min_value=5, max_value=90, key="jc_target_soc", on_change=_save, args=("jc_target_soc", "target_soc"))
+
     with col_b:
         with st.container(border=True):
             st.markdown('<div class="ev-cfg-title">2. Passengers &amp; Payload</div>', unsafe_allow_html=True)
-            cfg["passengers"] = st.number_input("Number of Passengers", min_value=1, max_value=7, value=int(cfg["passengers"]))
-            cfg["passenger_mass"] = st.number_input("Avg. Passenger Mass (kg)", min_value=40, max_value=150, value=int(cfg["passenger_mass"]), step=5)
-            cfg["luggage_mass"] = st.number_input("Luggage Mass (kg)", min_value=0, max_value=300, value=int(cfg["luggage_mass"]), step=5)
+            st.number_input("Number of Passengers", min_value=1, max_value=7, key="jc_passengers", on_change=_save, args=("jc_passengers", "passengers"))
+            st.number_input("Avg. Passenger Mass (kg)", min_value=40, max_value=150, step=5, key="jc_pax_mass", on_change=_save, args=("jc_pax_mass", "passenger_mass"))
+            st.number_input("Luggage Mass (kg)", min_value=0, max_value=300, step=5, key="jc_luggage", on_change=_save, args=("jc_luggage", "luggage_mass"))
+
     with col_c:
         with st.container(border=True):
             st.markdown('<div class="ev-cfg-title">3. Road &amp; Weather</div>', unsafe_allow_html=True)
-            cfg["wind_speed_kmh"] = st.slider("Wind Speed (km/h)", min_value=-60, max_value=60, value=int(cfg["wind_speed_kmh"]))
+            st.slider("Wind Speed (km/h)", min_value=-60, max_value=60, key="jc_wind", on_change=_save, args=("jc_wind", "wind_speed_kmh"))
             st.caption("Positive = headwind · Negative = tailwind")
-            cfg["gradient_percent"] = st.number_input("Road Gradient (%)", min_value=-15.0, max_value=15.0, value=float(cfg["gradient_percent"]), step=0.5)
-            cfg["auxiliary_power_w"] = st.number_input("Auxiliary Power (W)", min_value=0, max_value=5000, value=int(cfg["auxiliary_power_w"]), step=100)
-
+            st.number_input("Road Gradient (%)", min_value=-15.0, max_value=15.0, step=0.5, key="jc_gradient", on_change=_save, args=("jc_gradient", "gradient_percent"))
+            st.number_input("Auxiliary Power (W)", min_value=0, max_value=5000, step=100, key="jc_aux", on_change=_save, args=("jc_aux", "auxiliary_power_w"))
     payload_kg = cfg["passengers"] * cfg["passenger_mass"] + cfg["luggage_mass"]
     rel_air_kmh = max(0, cfg["speed_kmh"] + cfg["wind_speed_kmh"])
     travel_hrs = cfg["distance_km"] / max(cfg["speed_kmh"], 1)
