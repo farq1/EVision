@@ -66,29 +66,10 @@ PAGES = [
 
 DRIVING_MODES = ["Eco", "Normal", "Sport"]
 
-# EVision simulation assumptions. These factors represent a simplified mode effect
-# on the modelled cruising speed / power demand. They are NOT manufacturer-published
-# speed limits. BYD and Tesla manuals describe mode response/acceleration behaviour,
-# not fixed Eco/Normal/Sport maximum-speed bands.
 DEFAULT_DRIVING_MODES = {
-    "Eco": {
-        "speed_factor": 0.90,
-        "aux_factor": 0.75,
-        "efficiency_offset": 0.02,
-        "label": "Eco — 90% simulated speed factor, reduced auxiliary demand and improved efficiency",
-    },
-    "Normal": {
-        "speed_factor": 1.00,
-        "aux_factor": 1.00,
-        "efficiency_offset": 0.00,
-        "label": "Normal — 100% reference speed, balanced power and efficiency",
-    },
-    "Sport": {
-        "speed_factor": 1.12,
-        "aux_factor": 1.20,
-        "efficiency_offset": -0.04,
-        "label": "Sport — 112% simulated speed response, higher auxiliary/power demand; capped at vehicle top speed",
-    },
+    "Eco": {"speed_factor": 0.90, "aux_factor": 0.75, "efficiency_offset": 0.02, "label": "Eco — Lower aux draw, smoother acceleration"},
+    "Normal": {"speed_factor": 1.00, "aux_factor": 1.00, "efficiency_offset": 0.00, "label": "Normal — Balanced everyday driving"},
+    "Sport": {"speed_factor": 1.12, "aux_factor": 1.20, "efficiency_offset": -0.04, "label": "Sport — Sharper throttle, higher power draw"},
 }
 
 DEFAULT_JOURNEY = {
@@ -403,29 +384,6 @@ table.ev-table tbody tr.total-row td { background: #F8FAFC; color: var(--ev-text
 # 5. HELPER FUNCTIONS
 # =========================================================
 
-def get_mode_speed_factor(vehicle, mode_name=None):
-    """Return the EVision mode speed factor (a transparent simulation assumption)."""
-    active_mode = mode_name or st.session_state.saved_mode
-    mode_cfg = get_vehicle_modes(vehicle).get(active_mode, DEFAULT_DRIVING_MODES["Normal"])
-    return max(0.10, float(mode_cfg.get("speed_factor", 1.0)))
-
-
-def get_effective_mode_speed(reference_speed_kmh, vehicle, vehicle_name=None, mode_name=None):
-    """Convert the user's reference speed to the simulated mode speed, capped by vehicle top speed."""
-    name = vehicle_name or st.session_state.saved_vehicle
-    physical_top_speed = get_vehicle_top_speed(name, vehicle)
-    factor = get_mode_speed_factor(vehicle, mode_name)
-    return min(float(physical_top_speed), max(1.0, float(reference_speed_kmh) * factor))
-
-
-def get_mode_speed_ceiling(vehicle, vehicle_name=None, mode_name=None):
-    """Maximum effective speed shown for the selected mode in EVision's simulation."""
-    name = vehicle_name or st.session_state.saved_vehicle
-    physical_top_speed = get_vehicle_top_speed(name, vehicle)
-    factor = get_mode_speed_factor(vehicle, mode_name)
-    return min(float(physical_top_speed), physical_top_speed * factor)
-
-
 def run_vehicle_calculation(vehicle, overrides=None, mode_name=None, vehicle_name=None):
     cfg = st.session_state.journey_config.copy()
     if overrides:
@@ -440,9 +398,8 @@ def run_vehicle_calculation(vehicle, overrides=None, mode_name=None, vehicle_nam
     adj_vehicle["efficiency_max"] = max(0.55, min(0.99, vehicle["efficiency_max"] + eff_off))
 
     eff_aux = cfg["auxiliary_power_w"] * mode_cfg.get("aux_factor", 1.0)
-    eff_speed = get_effective_mode_speed(
-        cfg["speed_kmh"], vehicle, vehicle_name=vehicle_name, mode_name=active_mode
-    )
+    top_spd = get_vehicle_top_speed(vehicle_name or st.session_state.saved_vehicle, vehicle)
+    eff_speed = min(top_spd, cfg["speed_kmh"])
 
     return calculate_complete_journey(
         vehicle=adj_vehicle,
@@ -464,15 +421,10 @@ def section_title(title):
 
 def render_page_header(title, subtitle, eyebrow="EVision Motorway Analyzer"):
     cfg = st.session_state.journey_config
-    active_vehicle_name = st.session_state.saved_vehicle
-    active_vehicle = vehicles[active_vehicle_name]
-    effective_speed = get_effective_mode_speed(
-        cfg["speed_kmh"], active_vehicle, active_vehicle_name, st.session_state.saved_mode
-    )
     items = [
         ("Mode", st.session_state.saved_mode),
         ("Dist", f"{cfg['distance_km']:.0f} km"),
-        ("Speed", f"{effective_speed:.0f} km/h"),
+        ("Speed", f"{cfg['speed_kmh']} km/h"),
         ("SOC", f"{cfg['initial_soc']}%→{cfg.get('target_soc', 20)}%"),
         ("Load", f"{cfg['passengers']} pax"),
     ]
@@ -650,13 +602,10 @@ if page == "Dashboard":
         fig_force.update_layout(xaxis_title="Force (N)", yaxis_title="", xaxis_range=[min(0, force_df["Force (N)"].min() * 1.25), max(force_df["Force (N)"].max(), 1.0) * 1.26])
         show_chart(fig_force, height=345, show_legend=False)
 
-    dashboard_speed = get_effective_mode_speed(
-        cfg["speed_kmh"], vehicle, st.session_state.saved_vehicle, st.session_state.saved_mode
-    )
-    est_time_min = (cfg["distance_km"] / max(dashboard_speed, 1)) * 60.0
+    est_time_min = (cfg["distance_km"] / max(cfg["speed_kmh"], 1)) * 60.0
     time_str = f"{int(est_time_min // 60)}h {int(round(est_time_min % 60))}m" if est_time_min >= 60 else f"{int(round(est_time_min))} min"
     section_title("Power & Load Telemetry")
-    st.markdown(f'<div class="ev-telemetry-grid"><div class="ev-telemetry-item"><div class="ev-telemetry-text"><span class="ev-telemetry-label">Total Tractive Force</span><span class="ev-telemetry-hint">Rolling + Aero + Grade</span></div><span class="ev-telemetry-val">{result["Total Tractive Force (N)"]:.1f} N</span></div><div class="ev-telemetry-item"><div class="ev-telemetry-text"><span class="ev-telemetry-label">Wheel Power</span><span class="ev-telemetry-hint">Mechanical output</span></div><span class="ev-telemetry-val">{result["Wheel Power (kW)"]:.2f} kW</span></div><div class="ev-telemetry-item"><div class="ev-telemetry-text"><span class="ev-telemetry-label">Battery Power</span><span class="ev-telemetry-hint">Electrical draw</span></div><span class="ev-telemetry-val">{result["Battery Power (kW)"]:.2f} kW</span></div><div class="ev-telemetry-item"><div class="ev-telemetry-text"><span class="ev-telemetry-label">Est. Travel Time</span><span class="ev-telemetry-hint">At {dashboard_speed:.1f} km/h ({st.session_state.saved_mode})</span></div><span class="ev-telemetry-val">{time_str}</span></div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="ev-telemetry-grid"><div class="ev-telemetry-item"><div class="ev-telemetry-text"><span class="ev-telemetry-label">Total Tractive Force</span><span class="ev-telemetry-hint">Rolling + Aero + Grade</span></div><span class="ev-telemetry-val">{result["Total Tractive Force (N)"]:.1f} N</span></div><div class="ev-telemetry-item"><div class="ev-telemetry-text"><span class="ev-telemetry-label">Wheel Power</span><span class="ev-telemetry-hint">Mechanical output</span></div><span class="ev-telemetry-val">{result["Wheel Power (kW)"]:.2f} kW</span></div><div class="ev-telemetry-item"><div class="ev-telemetry-text"><span class="ev-telemetry-label">Battery Power</span><span class="ev-telemetry-hint">Electrical draw</span></div><span class="ev-telemetry-val">{result["Battery Power (kW)"]:.2f} kW</span></div><div class="ev-telemetry-item"><div class="ev-telemetry-text"><span class="ev-telemetry-label">Est. Travel Time</span><span class="ev-telemetry-hint">At {cfg["speed_kmh"]} km/h</span></div><span class="ev-telemetry-val">{time_str}</span></div></div>', unsafe_allow_html=True)
 
 
 # =========================================================
@@ -738,18 +687,9 @@ elif page == "Journey Configuration":
     if cfg["speed_kmh"] > max_speed:
         cfg["speed_kmh"] = max_speed
 
-    mode_ceiling = get_mode_speed_ceiling(
-        active_vehicle, active_vehicle_name, st.session_state.saved_mode
-    )
-    effective_journey_speed = get_effective_mode_speed(
-        cfg["speed_kmh"], active_vehicle, active_vehicle_name, st.session_state.saved_mode
-    )
     st.caption(
         f"Active Mode: **{get_vehicle_modes(active_vehicle)[st.session_state.saved_mode]['label']}** "
-        f"| Vehicle physical top speed: **{max_speed} km/h** "
-        f"| EVision simulated mode speed envelope: **1–{mode_ceiling:.0f} km/h** "
-        f"| Effective speed for this journey: **{effective_journey_speed:.1f} km/h**. "
-        "Mode speed factors are educational simulation assumptions, not OEM speed-limit specifications."
+        f"| Max Speed for **{active_vehicle_name}**: **{max_speed} km/h**"
     )
 
     section_title("Quick Scenarios")
@@ -806,7 +746,7 @@ elif page == "Journey Configuration":
         with st.container(border=True):
             st.markdown('<div class="ev-cfg-title">1. Journey &amp; Battery</div>', unsafe_allow_html=True)
             st.number_input("Distance (km)", min_value=1.0, max_value=2000.0, step=5.0, key="jc_distance", on_change=_save, args=("jc_distance", "distance_km"))
-            st.number_input(f"Reference Cruise Speed (km/h · vehicle max {max_speed})", min_value=1, max_value=max_speed, step=5, key="jc_speed", on_change=_save, args=("jc_speed", "speed_kmh"))
+            st.number_input(f"Driving Speed (km/h · max {max_speed})", min_value=20, max_value=max_speed, step=5, key="jc_speed", on_change=_save, args=("jc_speed", "speed_kmh"))
             st.slider("Initial Battery SOC (%)", min_value=0, max_value=100, key="jc_init_soc", on_change=_save, args=("jc_init_soc", "initial_soc"))
             st.slider("Target Arrival SOC (%)", min_value=5, max_value=90, key="jc_target_soc", on_change=_save, args=("jc_target_soc", "target_soc"))
 
@@ -826,14 +766,14 @@ elif page == "Journey Configuration":
             st.number_input("Auxiliary Power (W)", min_value=0, max_value=5000, step=100, key="jc_aux", on_change=_save, args=("jc_aux", "auxiliary_power_w"))
 
     payload_kg = cfg["passengers"] * cfg["passenger_mass"] + cfg["luggage_mass"]
-    rel_air_kmh = max(0, effective_journey_speed + cfg["wind_speed_kmh"])
-    travel_hrs = cfg["distance_km"] / max(effective_journey_speed, 1)
+    rel_air_kmh = max(0, cfg["speed_kmh"] + cfg["wind_speed_kmh"])
+    travel_hrs = cfg["distance_km"] / max(cfg["speed_kmh"], 1)
     aux_kwh = (cfg["auxiliary_power_w"] / 1000.0) * travel_hrs
 
     section_title("Derived Journey Summary (Auto-Saved)")
     s1, s2, s3, s4 = st.columns(4)
     with s1:
-        render_kpi_card("Travel Time", f"{travel_hrs:.2f}", "hours", f"{int(round(travel_hrs * 60))} minutes at {effective_journey_speed:.1f} km/h ({st.session_state.saved_mode})")
+        render_kpi_card("Travel Time", f"{travel_hrs:.2f}", "hours", f"{int(round(travel_hrs * 60))} minutes at steady speed")
     with s2:
         render_kpi_card("Total Payload", f"{payload_kg}", "kg", f"{cfg['passengers']} × {cfg['passenger_mass']} kg + {cfg['luggage_mass']} kg")
     with s3:
@@ -885,23 +825,9 @@ elif page == "Energy Analysis":
     tab1, tab2, tab3, tab4 = st.tabs(["Speed & Range Curves", "SOC vs Distance", "Driving Modes", "Forces & Energy"])
 
     with tab1:
-        reference_speeds = list(range(20, max_spd + 1, 10))
-        sweep_rows = []
-        for reference_speed in reference_speeds:
-            sweep_result = run_vehicle_calculation(
-                vehicle, overrides={"speed_kmh": reference_speed}, vehicle_name=selected_vehicle
-            )
-            sweep_rows.append({
-                "Speed (km/h)": get_effective_mode_speed(
-                    reference_speed, vehicle, selected_vehicle, st.session_state.saved_mode
-                ),
-                "Consumption (Wh/km)": sweep_result["Consumption (Wh/km)"],
-                "Estimated Range (km)": sweep_result["Estimated Range (km)"],
-            })
-        sweep_df = pd.DataFrame(sweep_rows).drop_duplicates(subset=["Speed (km/h)"]).sort_values("Speed (km/h)")
-        cur_spd = get_effective_mode_speed(
-            cfg["speed_kmh"], vehicle, selected_vehicle, st.session_state.saved_mode
-        )
+        speeds = list(range(40, max_spd + 1, 10))
+        sweep_df = pd.DataFrame([{"Speed (km/h)": s, "Consumption (Wh/km)": run_vehicle_calculation(vehicle, overrides={"speed_kmh": s}, vehicle_name=selected_vehicle)["Consumption (Wh/km)"], "Estimated Range (km)": run_vehicle_calculation(vehicle, overrides={"speed_kmh": s}, vehicle_name=selected_vehicle)["Estimated Range (km)"]} for s in speeds])
+        cur_spd = min(cfg["speed_kmh"], max_spd)
         c1, c2 = st.columns(2)
         with c1:
             fig1 = go.Figure()
@@ -932,15 +858,13 @@ elif page == "Energy Analysis":
         for m in DRIVING_MODES:
             mr = run_vehicle_calculation(vehicle, mode_name=m, vehicle_name=selected_vehicle)
             mode_rows.extend([{"Mode": m, "Metric": "Consumption (Wh/km)", "Value": mr["Consumption (Wh/km)"]}, {"Mode": m, "Metric": "Estimated Range (km)", "Value": mr["Estimated Range (km)"]}])
-            mode_speed = get_effective_mode_speed(cfg["speed_kmh"], vehicle, selected_vehicle, m)
-            mode_time = cfg["distance_km"] / max(mode_speed, 1.0)
-            mode_table.append([m, f"{mode_speed:.1f}", f"{mode_time:.2f}", f"{mr['Consumption (Wh/km)']:.1f}", f"{mr['Net Energy Used (kWh)']:.2f}", f"{mr['Estimated Range (km)']:.1f}", f"{mr['Remaining SOC (%)']:.1f}%"])
+            mode_table.append([m, f"{mr['Consumption (Wh/km)']:.1f}", f"{mr['Net Energy Used (kWh)']:.2f}", f"{mr['Estimated Range (km)']:.1f}", f"{mr['Remaining SOC (%)']:.1f}%"])
         mode_df = pd.DataFrame(mode_rows)
         fig_mode = px.bar(mode_df, x="Mode", y="Value", color="Metric", barmode="group", color_discrete_map={"Consumption (Wh/km)": BLUE, "Estimated Range (km)": TEAL}, text="Value", title=f"Driving Mode Comparison — {selected_vehicle}")
         fig_mode.update_traces(texttemplate="%{text:.1f}", textposition="outside", cliponaxis=False)
         fig_mode.update_layout(yaxis_range=[0, max(mode_df["Value"].max() * 1.24, 1.0)])
         show_chart(fig_mode, height=350, show_legend=True)
-        render_html_table(["Mode", "Effective Speed (km/h)", "Travel Time (h)", "Consumption (Wh/km)", "Net Energy (kWh)", "Range (km)", "Arrival SOC"], mode_table, align_right_cols={1, 2, 3, 4, 5, 6})
+        render_html_table(["Mode", "Consumption (Wh/km)", "Net Energy (kWh)", "Range (km)", "Arrival SOC"], mode_table, align_right_cols={1, 2, 3, 4})
 
     with tab4:
         c1, c2 = st.columns(2)
